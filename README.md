@@ -1,17 +1,38 @@
 # SaaS Playwright QA Suite
 
-A TypeScript test suite built with Playwright and Zod. It covers REST API contract validation, role-based access control (RBAC), cross-browser E2E billing workflows, and browser-level network fault injection against PulseBill, a self-contained B2B SaaS portal.
+A TypeScript test suite built with Playwright and Zod. It covers REST API contract validation, role-based access control (RBAC), cross-browser E2E billing workflows, browser-level network fault injection, and stored XSS regression testing against PulseBill, a self-contained B2B SaaS portal.
 
 Playwright starts and stops the local Express staging app through `webServer`, and each test resets state through an API hook, so tests do not depend on each other. In GitHub Actions the run uploads the HTML report and Trace Viewer artifacts.
 
-## Test coverage (18 automated checks)
+## Test coverage (20 automated checks)
 
 | Project | Test file | Count | What it verifies |
 | :--- | :--- | :---: | :--- |
 | `api-contracts` | `tests/api/contracts.spec.ts` | 4 | Zod schema validation on every response, `401` for unauthenticated requests, `403` for member RBAC, `400`/`404`/`409` validation errors, `402` at the 3-seat cap, and the `LAUNCH20` (-20%) discount in upgrade billing. |
 | `chromium-e2e` | `tests/e2e/billing-and-team.spec.ts` | 4 | Login errors and logout; the Starter 3-seat cap, the Pro upgrade (a `$63.20` invoice), and the 4th seat unlocking afterward; live counter updates when a member is added or removed; disabled UI controls for the Member role. |
 | `chromium-e2e` | `tests/e2e/network-faults.spec.ts` | 3 | `page.route()` fault injection for a `500` payment gateway outage (the promo input is kept and the retry succeeds), `429` rate limiting on invites, and a `503` billing outage with no uncaught `pageerror` exceptions. |
-| `firefox-e2e` | `tests/e2e/*.spec.ts` | 7 | The same E2E journeys and network fault specs, run on Firefox. |
+| `chromium-e2e` | `tests/e2e/security-xss.spec.ts` | 1 | Stored XSS regression: malicious HTML and JS in a member name renders as escaped plain text across page reloads, with nothing injected into the DOM. |
+| `firefox-e2e` | `tests/e2e/*.spec.ts` | 8 | The same E2E journeys, network fault specs, and XSS test, run on Firefox. |
+
+## Defect caught and fixed
+
+### BUG-01 (P1, security): stored XSS through an unescaped team member name
+
+The bug allowed arbitrary JavaScript to run in authenticated admin and member sessions, which is why it is rated P1. `app/public/index.html` put `m.name`, `m.email`, and invoice fields into `.innerHTML` without HTML entity encoding.
+
+To reproduce it, add a team member named `<img src="x" onerror="window.__xssTriggered = true">` and reload the dashboard.
+
+The fix adds an `escapeHtml()` output-encoding step before DOM insertion in `app/public/index.html` (commit `3cd4eda`). The regression test in `tests/e2e/security-xss.spec.ts` runs on both browsers and checks that no `<img>` node is injected and that `window.__xssTriggered === false`.
+
+[Pull Request #1](https://github.com/om272004/saas-playwright-qa-suite/pull/1) shows the failing CI run on commit `ca62947`, with the uploaded Playwright traces and screenshots, followed by a green 20/20 run after the patch in `3cd4eda`.
+
+To reproduce the pre-fix failure locally:
+
+```bash
+git checkout ca62947
+npx playwright test tests/e2e/security-xss.spec.ts --project=chromium-e2e
+git checkout main
+```
 
 ## Engineering patterns
 
@@ -38,7 +59,8 @@ saas-playwright-qa-suite/
 │   ├── api/contracts.spec.ts           # Zod API contracts, RBAC, and billing rule specs
 │   └── e2e/
 │       ├── billing-and-team.spec.ts    # Core cross-browser SaaS E2E user journeys
-│       └── network-faults.spec.ts      # 500 / 429 / 503 network interception & recovery tests
+│       ├── network-faults.spec.ts      # 500 / 429 / 503 network interception & recovery tests
+│       └── security-xss.spec.ts        # Cross-browser Stored XSS security regression test
 ├── playwright.config.ts                # Multi-project config (API, Chromium, Firefox) + webServer
 └── .github/workflows/playwright.yml    # GitHub Actions CI with HTML report & trace uploads
 ```
@@ -58,33 +80,6 @@ npm test
 
 # Optional targeted runs
 npm run test:api     # REST API contract & RBAC tests only
-npm run test:e2e     # Cross-browser E2E & fault injection only
+npm run test:e2e     # Cross-browser E2E, fault injection & XSS tests only
 npm run report       # Open the interactive Playwright HTML report
 ```
-
-## Push to GitHub and verify CI
-
-1. Run `git status` first and confirm that `node_modules/`, `playwright-report/`, and `test-results/` are ignored:
-
-   ```powershell
-   git init
-   git status
-   ```
-
-2. Create a public repo on GitHub named `saas-playwright-qa-suite`. Leave the README and `.gitignore` options unchecked.
-
-3. Commit and push:
-
-   ```powershell
-   git add .
-   git commit -m "Add TypeScript Playwright E2E, Zod API contract, and network fault-injection QA suite"
-   git branch -M main
-   git remote add origin https://github.com/om272004/saas-playwright-qa-suite.git
-   git push -u origin main
-   ```
-
-4. Click the gear icon next to About on the repo page and fill in:
-   - Description: `TypeScript Playwright QA suite with Zod REST API contract testing, Page Object Model, cross-browser E2E flows (Chromium/Firefox), and network fault injection.`
-   - Topics: `playwright` `typescript` `qa-automation` `e2e-testing` `api-testing` `zod` `page-object-model` `github-actions`
-
-5. Pin `saas-playwright-qa-suite` next to `llm-qa-eval-harness` on your GitHub profile. Then open the Actions tab and confirm that all 18 tests pass and that the `playwright-report` artifact uploads.
