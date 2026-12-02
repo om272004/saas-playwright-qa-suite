@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulseBill — SaaS Billing & Team Portal</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #f8fafc; color: #0f172a; padding: 32px; }
+    .container { max-width: 860px; margin: 0 auto; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 24px; margin-bottom: 20px; }
+    h1, h2 { margin-top: 0; }
+    .row { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
+    .field { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 180px; }
+    input, select { padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
+    button { padding: 10px 16px; border: none; border-radius: 6px; background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; }
+    button:disabled { background: #94a3b8; cursor: not-allowed; }
+    button.danger { background: #dc2626; padding: 6px 10px; font-size: 13px; }
+    button.secondary { background: #475569; }
+    .alert { padding: 12px 16px; border-radius: 6px; margin-bottom: 16px; font-weight: 500; }
+    .alert.error { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+    .alert.success { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { text-align: left; padding: 10px; border-bottom: 1px solid #e2e8f0; }
+    .hidden { display: none; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #e0e7ff; color: #3730a3; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div id="alert-box" class="alert hidden" role="alert"></div>
+
+    <!-- Login View -->
+    <section id="login-view" class="card">
+      <h1>PulseBill Workspace Login</h1>
+      <form id="login-form" class="row">
+        <div class="field">
+          <label for="email-input">Work Email</label>
+          <input id="email-input" name="email" type="email" required placeholder="admin@acme.io" />
+        </div>
+        <div class="field">
+          <label for="password-input">Password</label>
+          <input id="password-input" name="password" type="password" required />
+        </div>
+        <button type="submit">Sign In</button>
+      </form>
+    </section>
+
+    <!-- Dashboard View -->
+    <main id="dashboard-view" class="hidden">
+      <div class="topbar">
+        <div>
+          <h1 style="margin-bottom: 4px;">PulseBill Dashboard</h1>
+          <span id="user-badge" data-testid="user-badge"></span>
+        </div>
+        <button id="logout-btn" class="secondary" type="button">Log Out</button>
+      </div>
+
+      <section class="card" aria-labelledby="billing-heading">
+        <h2 id="billing-heading">Subscription & Billing</h2>
+        <p>
+          Current Plan: <strong data-testid="current-plan">—</strong> |
+          Seats Used: <strong data-testid="seat-usage">—</strong>
+        </p>
+        <form id="upgrade-form" class="row">
+          <div class="field">
+            <label for="coupon-input">Promo Code (optional)</label>
+            <input id="coupon-input" name="couponCode" type="text" placeholder="e.g. LAUNCH20" />
+          </div>
+          <button id="upgrade-btn" type="submit">Upgrade to Pro ($79/mo)</button>
+        </form>
+        <table>
+          <thead>
+            <tr><th>Invoice ID</th><th>Description</th><th>Amount</th><th>Status</th></tr>
+          </thead>
+          <tbody id="invoices-tbody" data-testid="invoices-table"></tbody>
+        </table>
+      </section>
+
+      <section class="card" aria-labelledby="team-heading">
+        <h2 id="team-heading">Team Members</h2>
+        <form id="add-member-form" class="row">
+          <div class="field">
+            <label for="member-name">Full Name</label>
+            <input id="member-name" name="name" type="text" required placeholder="Jordan Lee" />
+          </div>
+          <div class="field">
+            <label for="member-email">Member Email</label>
+            <input id="member-email" name="email" type="email" required placeholder="jordan@acme.io" />
+          </div>
+          <div class="field" style="max-width: 150px;">
+            <label for="member-role">Role</label>
+            <select id="member-role" name="role">
+              <option value="member">Member</option>
+              <option value="admin">Admin</option>
+            </select>
+          </div>
+          <button id="invite-btn" type="submit">Add Member</button>
+        </form>
+        <table>
+          <thead>
+            <tr><th>Name</th><th>Email</th><th>Role</th><th>Action</th></tr>
+          </thead>
+          <tbody id="members-tbody" data-testid="members-table"></tbody>
+        </table>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const alertBox = document.getElementById('alert-box');
+    const loginView = document.getElementById('login-view');
+    const dashboardView = document.getElementById('dashboard-view');
+
+    function showAlert(msg, type = 'error') {
+      alertBox.textContent = msg;
+      alertBox.className = `alert ${type}`;
+    }
+    function clearAlert() {
+      alertBox.className = 'alert hidden';
+      alertBox.textContent = '';
+    }
+    function getAuth() {
+      const token = localStorage.getItem('pulsebill_token');
+      const user = JSON.parse(localStorage.getItem('pulsebill_user') || 'null');
+      return { token, user };
+    }
+
+    async function apiFetch(url, options = {}) {
+      const { token } = getAuth();
+      const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch(url, { ...options, headers });
+      let data = {};
+      try { data = await res.json(); } catch {}
+      if (!res.ok) {
+        if (res.status === 429) throw new Error('Too many requests. Please wait and retry.');
+        if (res.status >= 500) throw new Error('Service temporarily unavailable. Please try again later.');
+        throw new Error(data.error || `Request failed (${res.status})`);
+      }
+      return data;
+    }
+
+    async function loadDashboard() {
+      const { token, user } = getAuth();
+      if (!token || !user) {
+        loginView.classList.remove('hidden');
+        dashboardView.classList.add('hidden');
+        return;
+      }
+      loginView.classList.add('hidden');
+      dashboardView.classList.remove('hidden');
+      document.getElementById('user-badge').textContent = `${user.name} (${user.role})`;
+
+      try {
+        const [billing, team] = await Promise.all([
+          apiFetch('/api/billing'),
+          apiFetch('/api/members'),
+        ]);
+
+        document.querySelector('[data-testid="current-plan"]').textContent = billing.planName;
+        document.querySelector('[data-testid="seat-usage"]').textContent = `${billing.seatsUsed} / ${billing.seatLimit}`;
+
+        const upgradeBtn = document.getElementById('upgrade-btn');
+        upgradeBtn.disabled = billing.plan === 'pro' || user.role !== 'admin';
+        upgradeBtn.textContent = billing.plan === 'pro' ? 'Pro Plan Active' : 'Upgrade to Pro ($79/mo)';
+
+        document.getElementById('invite-btn').disabled = user.role !== 'admin';
+
+        document.getElementById('invoices-tbody').innerHTML = billing.invoices
+          .map((inv) => `<tr><td>${inv.id}</td><td>${inv.description}</td><td>$${(inv.amountCents / 100).toFixed(2)}</td><td><span class="badge">${inv.status}</span></td></tr>`)
+          .join('');
+
+        document.getElementById('members-tbody').innerHTML = team.members
+          .map((m) => `<tr>
+            <td>${m.name}</td>
+            <td>${m.email}</td>
+            <td><span class="badge">${m.role}</span></td>
+            <td>${user.role === 'admin' && m.email !== user.email
+              ? `<button class="danger" data-delete-id="${m.id}" aria-label="Remove ${m.email}">Remove</button>`
+              : '—'}</td>
+          </tr>`)
+          .join('');
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearAlert();
+      const email = document.getElementById('email-input').value;
+      const password = document.getElementById('password-input').value;
+      try {
+        const data = await apiFetch('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ email, password }),
+        });
+        localStorage.setItem('pulsebill_token', data.token);
+        localStorage.setItem('pulsebill_user', JSON.stringify(data.user));
+        await loadDashboard();
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    });
+
+    document.getElementById('logout-btn').addEventListener('click', () => {
+      localStorage.removeItem('pulsebill_token');
+      localStorage.removeItem('pulsebill_user');
+      clearAlert();
+      loadDashboard();
+    });
+
+    document.getElementById('add-member-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearAlert();
+      try {
+        await apiFetch('/api/members', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: document.getElementById('member-name').value,
+            email: document.getElementById('member-email').value,
+            role: document.getElementById('member-role').value,
+          }),
+        });
+        e.target.reset();
+        showAlert('Team member added successfully.', 'success');
+        await loadDashboard();
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    });
+
+    document.getElementById('members-tbody').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-delete-id]');
+      if (!btn) return;
+      clearAlert();
+      try {
+        await apiFetch(`/api/members/${btn.dataset.deleteId}`, { method: 'DELETE' });
+        showAlert('Team member removed.', 'success');
+        await loadDashboard();
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    });
+
+    document.getElementById('upgrade-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearAlert();
+      try {
+        await apiFetch('/api/billing/upgrade', {
+          method: 'POST',
+          body: JSON.stringify({
+            targetPlan: 'pro',
+            couponCode: document.getElementById('coupon-input').value,
+          }),
+        });
+        document.getElementById('coupon-input').value = '';
+        showAlert('Workspace upgraded to Pro plan!', 'success');
+        await loadDashboard();
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    });
+
+    loadDashboard();
+  </script>
+</body>
+</html>
