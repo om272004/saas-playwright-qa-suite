@@ -121,6 +121,14 @@
       alertBox.className = 'alert hidden';
       alertBox.textContent = '';
     }
+    function escapeHtml(value) {
+      return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
     function getAuth() {
       const token = localStorage.getItem('pulsebill_token');
       const user = JSON.parse(localStorage.getItem('pulsebill_user') || 'null');
@@ -169,16 +177,16 @@
         document.getElementById('invite-btn').disabled = user.role !== 'admin';
 
         document.getElementById('invoices-tbody').innerHTML = billing.invoices
-          .map((inv) => `<tr><td>${inv.id}</td><td>${inv.description}</td><td>$${(inv.amountCents / 100).toFixed(2)}</td><td><span class="badge">${inv.status}</span></td></tr>`)
+          .map((inv) => `<tr><td>${escapeHtml(inv.id)}</td><td>${escapeHtml(inv.description)}</td><td>$${(inv.amountCents / 100).toFixed(2)}</td><td><span class="badge">${escapeHtml(inv.status)}</span></td></tr>`)
           .join('');
 
         document.getElementById('members-tbody').innerHTML = team.members
           .map((m) => `<tr>
-            <td>${m.name}</td>
-            <td>${m.email}</td>
-            <td><span class="badge">${m.role}</span></td>
+            <td>${escapeHtml(m.name)}</td>
+            <td>${escapeHtml(m.email)}</td>
+            <td><span class="badge">${escapeHtml(m.role)}</span></td>
             <td>${user.role === 'admin' && m.email !== user.email
-              ? `<button class="danger" data-delete-id="${m.id}" aria-label="Remove ${m.email}">Remove</button>`
+              ? `<button class="danger" data-delete-id="${escapeHtml(m.id)}" aria-label="Remove ${escapeHtml(m.email)}">Remove</button>`
               : '—'}</td>
           </tr>`)
           .join('');
